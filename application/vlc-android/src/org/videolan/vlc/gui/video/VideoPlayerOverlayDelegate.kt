@@ -868,6 +868,32 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
                 applyMargin(hudBinding.orientationToggle, smallMargin.toInt(), false)
                 applyMargin(hudBinding.playerResize, smallMargin.toInt(), true)
             }
+
+            // In portrait there is not enough horizontal space next to the centered play button:
+            // move the highlight controls to a compact row above the time/seek bar.
+            val portrait = player.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+            val highlightContainer = hudBinding.highlightControlsContainer
+            val lp = highlightContainer.layoutParams as ConstraintLayout.LayoutParams
+            if (portrait) {
+                lp.topToTop = ConstraintLayout.LayoutParams.UNSET
+                lp.bottomToBottom = ConstraintLayout.LayoutParams.UNSET
+                lp.endToStart = ConstraintLayout.LayoutParams.UNSET
+                lp.topToBottom = ConstraintLayout.LayoutParams.UNSET
+                lp.bottomToTop = hudBinding.playerOverlayTime.id
+                lp.endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
+                lp.marginEnd = overscanHorizontal
+                lp.bottomMargin = 4.dp
+            } else {
+                lp.topToTop = hudBinding.playerOverlayPlay.id
+                lp.bottomToBottom = hudBinding.playerOverlayPlay.id
+                lp.endToStart = hudBinding.playerResize.id
+                lp.endToEnd = ConstraintLayout.LayoutParams.UNSET
+                lp.topToBottom = ConstraintLayout.LayoutParams.UNSET
+                lp.bottomToTop = ConstraintLayout.LayoutParams.UNSET
+                lp.marginEnd = 0
+                lp.bottomMargin = 0
+            }
+            highlightContainer.layoutParams = lp
         }
         if (::hudRightBinding.isInitialized) {
             applyVerticalMargin(hudRightBinding.playerOverlayTitle, overscanVertical)
