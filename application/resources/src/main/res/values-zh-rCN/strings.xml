@@ -1419,6 +1419,5 @@
     <string name="highlight_next">下一个高亮</string>
     <string name="highlight_segment">片段</string>
     <string name="highlight_point">时刻点</string>
-    <string name="highlight_list_item">%1$s · %2$s</string>
     <string name="no_highlights">没有高亮时刻</string>
     </resources>

@@ -60,6 +60,7 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.View.OnClickListener
 import android.view.View.OnLongClickListener
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.animation.Animation
 import android.view.animation.AnimationSet
@@ -71,6 +72,8 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.SeekBar
 import android.widget.SeekBar.OnSeekBarChangeListener
+import android.widget.BaseAdapter
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -2571,12 +2574,50 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
         if (sorted.isEmpty()) {
             builder.setMessage(R.string.no_highlights).setPositiveButton(R.string.ok, null)
         } else {
-            val labels = sorted.map { highlight ->
-                val time = Tools.millisToString(highlight.startMs)
-                val type = getString(if (highlight.isSegment) R.string.highlight_segment else R.string.highlight_point)
-                getString(R.string.highlight_list_item, time, type)
-            }.toTypedArray()
-            builder.setItems(labels) { _, which ->
+            val segmentLabel = getString(R.string.highlight_segment)
+            val pointLabel = getString(R.string.highlight_point)
+            val probe = TextView(this).apply { textSize = 18f }
+            val density = resources.displayMetrics.density
+            val typeWidth = (maxOf(probe.paint.measureText(segmentLabel), probe.paint.measureText(pointLabel)) + 8 * density).toInt()
+            val adapter = object : BaseAdapter() {
+                override fun getCount() = sorted.size
+                override fun getItem(position: Int): Any = sorted[position]
+                override fun getItemId(position: Int) = position.toLong()
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                    val ctx = parent.context
+                    val row = convertView as? LinearLayout ?: LinearLayout(ctx).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        val hPad = (24 * ctx.resources.displayMetrics.density).toInt()
+                        val vPad = (10 * ctx.resources.displayMetrics.density).toInt()
+                        setPadding(hPad, vPad, hPad, vPad)
+                        minimumHeight = (48 * ctx.resources.displayMetrics.density).toInt()
+                    }
+                    row.removeAllViews()
+                    val highlight = sorted[position]
+                    val typeView = TextView(ctx).apply {
+                        layoutParams = LinearLayout.LayoutParams(typeWidth, ViewGroup.LayoutParams.WRAP_CONTENT)
+                        gravity = Gravity.END
+                        textSize = 18f
+                        text = if (highlight.isSegment) segmentLabel else pointLabel
+                    }
+                    val startTime = Tools.millisToString(highlight.startMs)
+                    val detail = if (highlight.isSegment) {
+                        " · $startTime - ${Tools.millisToString(highlight.endMs ?: highlight.startMs)}"
+                    } else {
+                        " · $startTime"
+                    }
+                    val detailView = TextView(ctx).apply {
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                        textSize = 18f
+                        text = detail
+                    }
+                    row.addView(typeView)
+                    row.addView(detailView)
+                    return row
+                }
+            }
+            builder.setAdapter(adapter) { _, which ->
                 val target = sorted[which].startMs
                 if (highlightOnlyActive) exitHighlightOnlyMode()
                 seek(target, fromUser = true)
