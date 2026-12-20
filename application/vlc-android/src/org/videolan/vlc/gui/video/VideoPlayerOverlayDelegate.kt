@@ -629,6 +629,7 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
                 updatePausable(service.isPausable)
                 player.updateNavStatus()
                 setListeners(true)
+                player.updateHighlightsUi()
                 initPlaylistUi()
                 updateScreenshotButton()
                 if (foldingFeature != null) manageHinge()
@@ -676,6 +677,10 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
                UiTools.snacker(player, R.string.ab_repeat_fastseek_warning, false)
             }
             abRepeatAddMarker.setOnClickListener(player)
+            hudBinding.playerOverlayHighlightPlay.setOnClickListener(if (enabled) player else null)
+            hudBinding.playerOverlayHighlightBrowse.setOnClickListener(if (enabled) player else null)
+            hudBinding.playerOverlayHighlightPrevious.setOnClickListener(if (enabled) player else null)
+            hudBinding.playerOverlayHighlightNext.setOnClickListener(if (enabled) player else null)
             hudBinding.orientationToggle.setOnClickListener(if (enabled) player else null)
             hudBinding.orientationToggle.setOnLongClickListener(if (enabled) player else null)
             hudBinding.swipeToUnlock.setOnStartTouchingListener { showOverlayTimeout(VideoPlayerActivity.OVERLAY_INFINITE) }
@@ -830,6 +835,7 @@ class VideoPlayerOverlayDelegate (private val player: VideoPlayerActivity) {
 
             hudBinding.playerOverlaySeekbar.setPadding(overscanHorizontal, 0, overscanHorizontal, 0)
             hudBinding.bookmarkMarkerContainer.setPadding(overscanHorizontal, 0, overscanHorizontal, 0)
+            hudBinding.playerOverlayHighlightMarkers.setPadding(overscanHorizontal, 0, overscanHorizontal, 0)
 
             if (player.isTv) {
                 applyVerticalMargin(hudBinding.playerOverlayPlay, overscanVertical)

@@ -1485,4 +1485,14 @@
     <string name="doc_url" translatable="false">https://docs.videolan.me/vlc-user/android/</string>
     <string name="scroll_to_top">Scroll to top</string>
     <string name="edit_play_queue">Edit play queue</string>
+    <!-- Highlights -->
+    <string name="highlights">Highlights</string>
+    <string name="highlight_play">Play highlights only</string>
+    <string name="highlight_browse">Show highlight markers</string>
+    <string name="highlight_previous">Previous highlight</string>
+    <string name="highlight_next">Next highlight</string>
+    <string name="highlight_segment">Segment</string>
+    <string name="highlight_point">Point</string>
+    <string name="highlight_list_item">%1$s · %2$s</string>
+    <string name="no_highlights">No highlights</string>
 </resources>

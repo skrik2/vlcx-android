@@ -1411,4 +1411,14 @@
     <string name="feedback_email_warning_explanation">分享反馈的最简单方式是使用 %1$s 功能。为此，请在设置中启用远程访问，按照说明操作，然后在菜单中选择 %2$s 选项。</string>
     <string name="feedback_email_warning_remote_action">打开设置</string>
     <string name="feedback_email_warning_try_anyway">仍然尝试</string>
+    <!-- Highlights -->
+    <string name="highlights">高亮时刻</string>
+    <string name="highlight_play">只播放高亮片段</string>
+    <string name="highlight_browse">显示高亮标记</string>
+    <string name="highlight_previous">上一个高亮</string>
+    <string name="highlight_next">下一个高亮</string>
+    <string name="highlight_segment">片段</string>
+    <string name="highlight_point">时刻点</string>
+    <string name="highlight_list_item">%1$s · %2$s</string>
+    <string name="no_highlights">没有高亮时刻</string>
     </resources>

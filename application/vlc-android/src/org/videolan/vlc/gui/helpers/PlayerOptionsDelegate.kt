@@ -79,6 +79,7 @@ private const val ID_AUDIO_CONTROL_SETTING = 20L
 private const val ID_SAFE_MODE_LOCK = 21L
 private const val ID_SAFE_MODE_UNLOCK = 22L
 private const val ID_SHARE = 23L
+private const val ID_HIGHLIGHTS = 24L
 @SuppressLint("ShowToast")
 class PlayerOptionsDelegate(val activity: FragmentActivity, val service: PlaybackService, private val showABReapeat:Boolean = true)  {
 
@@ -106,6 +107,7 @@ class PlayerOptionsDelegate(val activity: FragmentActivity, val service: Playbac
         options.add(PlayerOption(ID_SLEEP, R.drawable.ic_sleep, res.getString(R.string.sleep_title)))
         if (!isChromecast) options.add(PlayerOption(ID_PLAYBACK_SPEED, R.drawable.ic_speed, res.getString(R.string.playback_speed)))
         options.add(PlayerOption(ID_JUMP_TO, R.drawable.ic_jumpto, res.getString(R.string.jump_to_time)))
+        if (video) options.add(PlayerOption(ID_HIGHLIGHTS, R.drawable.ic_highlight_list, res.getString(R.string.highlights)))
         options.add(PlayerOption(ID_EQUALIZER, R.drawable.ic_equalizer, res.getString(R.string.equalizer)))
         if (video) {
             if (primary && !Settings.showTvUi && service.audioTracksCount > 0)
@@ -302,6 +304,10 @@ class PlayerOptionsDelegate(val activity: FragmentActivity, val service: Playbac
             ID_SAFE_MODE_UNLOCK -> {
                 hide()
                 activity.lifecycleScope.launch { activity.checkPIN(true) }
+            }
+            ID_HIGHLIGHTS -> {
+                hide()
+                (activity as? VideoPlayerActivity)?.showHighlightsList()
             }
             else -> showFragment(option.id)
         }

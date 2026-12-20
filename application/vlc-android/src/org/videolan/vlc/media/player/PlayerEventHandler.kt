@@ -116,6 +116,10 @@ class PlayerEventHandler(
             }
             MediaPlayer.Event.EndReached -> {
                 playlistManager.clearABRepeat()
+                if (playlistManager.suppressAutoNext) {
+                    playlistManager.suppressAutoNext = false
+                    player.pause()
+                } else {
                 playlistManager.getCurrentMedia()?.addFlags(MediaWrapper.MEDIA_FROM_START)
                 if (playlistManager.currentIndex != playlistManager.nextIndex) {
                     playlistManager.endReachedFor = playlistManager.getCurrentMedia()?.uri.toString()
@@ -137,6 +141,7 @@ class PlayerEventHandler(
                         }
                     }
                     playlistManager.next()
+                }
                 }
             }
             MediaPlayer.Event.EncounteredError -> {

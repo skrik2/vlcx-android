@@ -92,6 +92,7 @@ class PlaylistManager(val service: PlaybackService) : PlaylistOrchestrator, Medi
     override var parsed = false
     override var savedTime = 0L
     override var newMedia = false
+    override var suppressAutoNext = false
     @Volatile
     private var expanding = false
     override var entryUrl : String? = null

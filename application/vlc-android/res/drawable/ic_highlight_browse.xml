@@ -1,0 +1,18 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
+    <path
+        android:fillColor="?attr/player_icon_color"
+        android:pathData="M4,22 h24 v2.5 h-24 z" />
+    <path
+        android:fillColor="?attr/player_icon_color"
+        android:pathData="M7,7 h3 v17 h-3 z" />
+    <path
+        android:fillColor="?attr/player_icon_color"
+        android:pathData="M14.5,12 h3 v12 h-3 z" />
+    <path
+        android:fillColor="?attr/player_icon_color"
+        android:pathData="M22,5 h3 v19 h-3 z" />
+</vector>

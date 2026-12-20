@@ -48,6 +48,7 @@ interface PlaylistOrchestrator : CoroutineScope, MediaWrapperList.EventListener 
     var parsed: Boolean
     var newMedia: Boolean
     var shuffling: Boolean
+    var suppressAutoNext: Boolean
 
     val audioResumeStatus: ResumeStatus
     val videoResumeStatus: ResumeStatus

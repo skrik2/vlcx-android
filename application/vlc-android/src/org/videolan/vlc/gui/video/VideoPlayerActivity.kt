@@ -45,6 +45,7 @@ import android.os.Looper
 import android.os.Message
 import android.os.Parcelable
 import android.os.PowerManager
+import android.os.SystemClock
 import android.text.Editable
 import android.text.TextWatcher
 import android.util.DisplayMetrics
@@ -212,6 +213,7 @@ import org.videolan.vlc.gui.helpers.hf.StoragePermissionsDelegate
 import org.videolan.vlc.interfaces.IPlaybackSettingsController
 import org.videolan.vlc.media.NO_LENGTH_PROGRESS_MAX
 import org.videolan.vlc.media.PlaylistManager
+import org.videolan.vlc.media.Progress
 import org.videolan.vlc.media.WaitConfirmation
 import org.videolan.vlc.media.persistence.ResumeStatus
 import org.videolan.vlc.repository.ExternalSubRepository
@@ -225,6 +227,9 @@ import org.videolan.vlc.util.ContextOption.CTX_GO_TO_ARTIST
 import org.videolan.vlc.util.ContextOption.CTX_REMOVE_FROM_PLAYLIST
 import org.videolan.vlc.util.ContextOption.CTX_SHARE
 import org.videolan.vlc.util.ContextOption.CTX_STOP_AFTER_THIS
+import org.videolan.vlc.gui.video.highlights.Highlight
+import org.videolan.vlc.gui.video.highlights.Highlights
+import org.videolan.vlc.gui.video.highlights.TimeRange
 import org.videolan.vlc.util.DialogDelegate
 import org.videolan.vlc.util.FileUtils
 import org.videolan.vlc.util.FileUtils.getUri
@@ -364,6 +369,23 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
     val playlistObserver = Observer<List<MediaWrapper>> { mediaWrappers -> if (mediaWrappers != null) overlayDelegate.playlistAdapter.update(mediaWrappers) }
 
     private var addNextTrack = false
+
+    // Highlights
+    private var highlightLoadJob: Job? = null
+    private var highlightLoadGeneration = 0
+    private var highlightLoadedForUri: String? = null
+    private var highlightItems: List<Highlight> = emptyList()
+    private var highlightHasFile = false
+    private var highlightBrowseEnabled = false
+    private var highlightOnlyActive = false
+    private var highlightOnlyRanges: List<TimeRange> = emptyList()
+    private var highlightCurrentTime = 0L
+    private var highlightDuration = 0L
+    private var highlightSeekingTarget: Long? = null
+    private var highlightSeekStartedAt = 0L
+    private var highlightLastTickTime = 0L
+    private var highlightLastTickElapsed = 0L
+    private var highlightProgressObserver: Observer<Progress>? = null
 
     internal val isPlaybackSettingActive: Boolean
         get() = delayDelegate.playbackSetting != IPlaybackSettingsController.DelayState.OFF
@@ -796,6 +818,8 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
     @TargetApi(Build.VERSION_CODES.LOLLIPOP)
     override fun onPause() {
         val finishing = isFinishing
+        if (highlightOnlyActive) exitHighlightOnlyMode()
+        service?.playlistManager?.suppressAutoNext = false
         if (finishing)
             overridePendingTransition(0, 0)
         else
@@ -1021,6 +1045,12 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
 
     override fun onDestroy() {
         super.onDestroy()
+        highlightLoadGeneration++
+        highlightLoadJob?.cancel()
+        highlightLoadJob = null
+        highlightProgressObserver?.let { service?.playlistManager?.player?.progress?.removeObserver(it) }
+        highlightProgressObserver = null
+        service?.playlistManager?.suppressAutoNext = false
         playlistModel?.run {
             dataset.removeObserver(playlistObserver)
             onCleared()
@@ -1578,13 +1608,23 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
         service?.let { service ->
             when (event.type) {
                 MediaPlayer.Event.Playing -> onPlaying()
-                MediaPlayer.Event.Paused -> overlayDelegate.updateOverlayPausePlay()
+                MediaPlayer.Event.Paused -> {
+                    overlayDelegate.updateOverlayPausePlay()
+                    if (highlightOnlyActive) exitHighlightOnlyMode()
+                }
+                MediaPlayer.Event.TimeChanged -> handleHighlightTime(event.timeChanged)
+                MediaPlayer.Event.LengthChanged -> if (event.lengthChanged > 0L) {
+                    highlightDuration = event.lengthChanged
+                    if (highlightBrowseEnabled) updateHighlightMarkers()
+                }
+                MediaPlayer.Event.EndReached -> if (highlightOnlyActive) finishHighlightOnlyAtEnd(fromEndReached = true)
                 MediaPlayer.Event.Opening -> {
                     forcedTime = -1
                     if (!subtitlesExtraPath.isNullOrEmpty()) {
                         service.addSubtitleTrack(subtitlesExtraPath!!, true)
                         subtitlesExtraPath = null
                     }
+                    loadHighlightsForCurrentMedia(force = true)
                 }
                 MediaPlayer.Event.Vout -> {
                     updateNavStatus()
@@ -1721,6 +1761,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
     private fun onPlaying() {
         val mw = service?.currentMediaWrapper ?: return
         isPlaying = true
+        loadHighlightsForCurrentMedia(force = false)
         overlayDelegate.hasPlaylist = service?.hasPlaylist() == true
         setPlaybackParameters()
         stopLoading()
@@ -1983,6 +2024,10 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
 
     override fun onClick(v: View) {
         when (v.id) {
+            R.id.player_overlay_highlight_play -> startHighlightOnlyMode()
+            R.id.player_overlay_highlight_browse -> toggleHighlightBrowse()
+            R.id.player_overlay_highlight_previous -> jumpToHighlight(false)
+            R.id.player_overlay_highlight_next -> jumpToHighlight(true)
             R.id.orientation_toggle -> toggleOrientationLock()
             R.id.playlist_toggle -> overlayDelegate.togglePlaylist()
             R.id.player_overlay_forward -> {
@@ -2088,9 +2133,11 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
     fun doPlayPause() {
         if (service?.isPausable != true) return
         if (service?.isPlaying == true) {
+            if (highlightOnlyActive) exitHighlightOnlyMode()
             overlayDelegate.showOverlayTimeout(OVERLAY_INFINITE)
             pause()
         } else {
+            service?.playlistManager?.suppressAutoNext = false
             if (Settings.videoHudDelay != -1) handler.sendEmptyMessageDelayed(FADE_OUT, 800L)
             play()
         }
@@ -2105,6 +2152,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
     }
 
     internal fun seek(position: Long, length: Long, fromUser: Boolean = false, fast:Boolean = false) {
+        if (fromUser && highlightOnlyActive) exitHighlightOnlyMode()
         service?.let { service ->
             forcedTime = position
             lastTime = service.getTime()
@@ -2151,6 +2199,7 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
      *
      */
     private fun pause() {
+        if (highlightOnlyActive) exitHighlightOnlyMode()
         service?.pause()
         rootView?.run { keepScreenOn = false }
     }
@@ -2338,6 +2387,243 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
                     observe(this@VideoPlayerActivity, downloadedSubtitleObserver)
                 }
             }
+        }
+    }
+
+    // Highlights
+
+    fun updateHighlightsUi() {
+        if (!overlayDelegate.isHudBindingInitialized()) return
+        val hud = overlayDelegate.hudBinding
+        val hasHighlights = highlightHasFile && highlightItems.isNotEmpty()
+        hud.highlightControlsContainer.visibility = if (hasHighlights) View.VISIBLE else View.GONE
+        hud.playerOverlayHighlightPlay.visibility = if (hasHighlights) View.VISIBLE else View.GONE
+        hud.playerOverlayHighlightBrowse.visibility = if (hasHighlights) View.VISIBLE else View.GONE
+        hud.playerOverlayHighlightPrevious.visibility = if (hasHighlights && highlightBrowseEnabled) View.VISIBLE else View.GONE
+        hud.playerOverlayHighlightNext.visibility = if (hasHighlights && highlightBrowseEnabled) View.VISIBLE else View.GONE
+        hud.playerOverlayHighlightPlay.alpha = if (highlightOnlyActive) 1f else 0.7f
+        hud.playerOverlayHighlightBrowse.alpha = if (highlightBrowseEnabled) 1f else 0.7f
+        updateHighlightMarkers()
+    }
+
+    private fun currentHighlightDuration(): Long {
+        val service = service ?: return 0L
+        val length = service.length
+        return if (length > 0L) length else service.currentMediaWrapper?.length ?: 0L
+    }
+
+    private fun updateHighlightMarkers() {
+        if (!overlayDelegate.isHudBindingInitialized()) return
+        val view = overlayDelegate.hudBinding.playerOverlayHighlightMarkers
+        val duration = currentHighlightDuration()
+        if (!highlightBrowseEnabled || !highlightHasFile || highlightItems.isEmpty() || duration <= 0L) {
+            view.visibility = View.GONE
+            return
+        }
+        val resolved = Highlights.resolve(highlightItems, duration)
+        if (resolved.isEmpty()) {
+            view.visibility = View.GONE
+            return
+        }
+        view.visibility = View.VISIBLE
+        view.setData(resolved, duration)
+        view.setCurrentTime(highlightCurrentTime)
+    }
+
+    private fun onHighlightProgress(timeMs: Long, lengthMs: Long) {
+        if (lengthMs > 0L) highlightDuration = lengthMs
+        highlightCurrentTime = timeMs
+        if (highlightBrowseEnabled) updateHighlightMarkers()
+        else if (overlayDelegate.isHudBindingInitialized()) {
+            overlayDelegate.hudBinding.playerOverlayHighlightMarkers.setCurrentTime(timeMs)
+        }
+        handleHighlightTime(timeMs)
+    }
+
+    private fun handleHighlightTime(timeMs: Long) {
+        highlightCurrentTime = timeMs
+        if (overlayDelegate.isHudBindingInitialized()) {
+            overlayDelegate.hudBinding.playerOverlayHighlightMarkers.setCurrentTime(timeMs)
+        }
+        if (!highlightOnlyActive) return
+        val ranges = highlightOnlyRanges
+        if (ranges.isEmpty()) {
+            exitHighlightOnlyMode()
+            return
+        }
+        val now = SystemClock.elapsedRealtime()
+        val seekingTarget = highlightSeekingTarget
+        if (seekingTarget != null) {
+            highlightLastTickTime = timeMs
+            highlightLastTickElapsed = now
+            if (Math.abs(timeMs - seekingTarget) < 1200L || now - highlightSeekStartedAt > 2000L) {
+                highlightSeekingTarget = null
+            } else {
+                return
+            }
+        } else {
+            if (highlightLastTickElapsed != 0L) {
+                val elapsed = now - highlightLastTickElapsed
+                if (timeMs < highlightLastTickTime - 1500L || timeMs > highlightLastTickTime + elapsed + 2000L) {
+                    // Playback position jumped: user seek interrupted the highlights-only mode
+                    exitHighlightOnlyMode()
+                    return
+                }
+            }
+            highlightLastTickTime = timeMs
+            highlightLastTickElapsed = now
+        }
+
+        var target: Long? = null
+        var found = false
+        for (range in ranges) {
+            if (timeMs < range.endMs) {
+                found = true
+                if (timeMs < range.startMs) target = range.startMs
+                break
+            }
+        }
+        if (!found) {
+            finishHighlightOnlyAtEnd()
+            return
+        }
+        val nextTarget = target
+        if (nextTarget != null && highlightSeekingTarget == null && nextTarget - timeMs > 150L) {
+            internalHighlightSeek(nextTarget)
+        }
+    }
+
+    private fun internalHighlightSeek(positionMs: Long) {
+        highlightSeekingTarget = positionMs
+        highlightSeekStartedAt = SystemClock.elapsedRealtime()
+        highlightLastTickTime = positionMs
+        highlightLastTickElapsed = highlightSeekStartedAt
+        highlightCurrentTime = positionMs
+        seek(positionMs, fromUser = false)
+    }
+
+    private fun startHighlightOnlyMode() {
+        val service = service ?: return
+        if (!highlightHasFile || highlightItems.isEmpty()) return
+        val duration = currentHighlightDuration()
+        val ranges = Highlights.mergeRanges(highlightItems, duration)
+        if (ranges.isEmpty()) return
+        service.playlistManager.clearABRepeat()
+        highlightOnlyRanges = ranges
+        highlightOnlyActive = true
+        service.playlistManager.suppressAutoNext = true
+        highlightSeekingTarget = null
+        highlightLastTickElapsed = 0L
+        updateHighlightsUi()
+        internalHighlightSeek(ranges.first().startMs)
+        if (!service.isPlaying) play()
+    }
+
+    private fun exitHighlightOnlyMode() {
+        if (!highlightOnlyActive) return
+        highlightOnlyActive = false
+        highlightOnlyRanges = emptyList()
+        highlightSeekingTarget = null
+        highlightLastTickElapsed = 0L
+        service?.playlistManager?.suppressAutoNext = false
+        updateHighlightsUi()
+    }
+
+    private fun finishHighlightOnlyAtEnd(fromEndReached: Boolean = false) {
+        val end = highlightOnlyRanges.lastOrNull()?.endMs ?: 0L
+        val duration = currentHighlightDuration()
+        val reachesMediaEnd = duration > 0L && end >= duration
+        highlightOnlyActive = false
+        highlightOnlyRanges = emptyList()
+        highlightSeekingTarget = null
+        highlightLastTickElapsed = 0L
+        service?.pause()
+        if (end > 0L && !reachesMediaEnd) {
+            seek(end, fromUser = false)
+        }
+        if (!reachesMediaEnd && !fromEndReached) {
+            service?.playlistManager?.suppressAutoNext = false
+        }
+        updateHighlightsUi()
+    }
+
+    private fun toggleHighlightBrowse() {
+        if (!highlightHasFile || highlightItems.isEmpty()) return
+        highlightBrowseEnabled = !highlightBrowseEnabled
+        updateHighlightsUi()
+    }
+
+    private fun jumpToHighlight(forward: Boolean) {
+        if (!highlightHasFile || highlightItems.isEmpty()) return
+        val current = service?.getTime() ?: return
+        val duration = currentHighlightDuration()
+        val starts = highlightItems.map { it.startMs }
+            .filter { it >= 0L && (duration <= 0L || it < duration) }
+            .sorted()
+        val target = (if (forward) starts.firstOrNull { it > current } else starts.lastOrNull { it < current }) ?: return
+        if (highlightOnlyActive) exitHighlightOnlyMode()
+        seek(target, fromUser = true)
+    }
+
+    fun showHighlightsList() {
+        val sorted = highlightItems.sortedBy { it.startMs }
+        val builder = AlertDialog.Builder(this).setTitle(R.string.highlights)
+        if (sorted.isEmpty()) {
+            builder.setMessage(R.string.no_highlights).setPositiveButton(R.string.ok, null)
+        } else {
+            val labels = sorted.map { highlight ->
+                val time = Tools.millisToString(highlight.startMs)
+                val type = getString(if (highlight.isSegment) R.string.highlight_segment else R.string.highlight_point)
+                getString(R.string.highlight_list_item, time, type)
+            }.toTypedArray()
+            builder.setItems(labels) { _, which ->
+                val target = sorted[which].startMs
+                if (highlightOnlyActive) exitHighlightOnlyMode()
+                seek(target, fromUser = true)
+            }
+            builder.setNegativeButton(R.string.cancel, null)
+        }
+        builder.show()
+    }
+
+    private fun loadHighlightsForCurrentMedia(force: Boolean) {
+        val mw = service?.currentMediaWrapper ?: return
+        val uriString = mw.uri?.toString() ?: mw.location ?: return
+        if (!force && highlightLoadedForUri == uriString) return
+        highlightLoadGeneration++
+        val generation = highlightLoadGeneration
+        highlightLoadJob?.cancel()
+        highlightItems = emptyList()
+        highlightHasFile = false
+        highlightBrowseEnabled = false
+        highlightOnlyActive = false
+        highlightOnlyRanges = emptyList()
+        highlightSeekingTarget = null
+        highlightLastTickElapsed = 0L
+        highlightLoadedForUri = uriString
+        service?.playlistManager?.suppressAutoNext = false
+        updateHighlightsUi()
+        highlightLoadJob = lifecycleScope.launch {
+            val items = withContext(Dispatchers.IO) { loadHighlightsForUri(uriString) }
+            if (generation != highlightLoadGeneration) return@launch
+            highlightLoadJob = null
+            if (items.isNullOrEmpty()) {
+                highlightHasFile = false
+                highlightItems = emptyList()
+            } else {
+                highlightHasFile = true
+                highlightItems = items
+            }
+            updateHighlightsUi()
+        }
+    }
+
+    private suspend fun loadHighlightsForUri(uriString: String): List<Highlight>? {
+        val uri = Uri.parse(uriString)
+        return when (uri.scheme?.lowercase()) {
+            "http", "https" -> Highlights.remoteUrlFor(uriString)?.let { Highlights.loadRemote(it) }
+            "file", null -> uri.path?.let { path -> Highlights.localFileFor(path)?.let { file -> Highlights.loadLocal(file) } }
+            else -> null
         }
     }
 
@@ -2542,11 +2828,17 @@ open class VideoPlayerActivity : AppCompatActivity(), PlaybackService.Callback, 
                 if (volSave > 100 && service.volume != volSave) service.setVolume(volSave)
             }
             service.addCallback(this)
+            highlightProgressObserver?.let { service.playlistManager.player.progress.removeObserver(it) }
+            highlightProgressObserver = Observer<Progress> { progress -> onHighlightProgress(progress.time, progress.length) }.also {
+                service.playlistManager.player.progress.observe(this, it)
+            }
             service.playlistManager.waitForConfirmation.observe(this, resumeDialogObserver)
             //if (isTalkbackIsEnabled()) overlayDelegate.showOverlayTimeout(OVERLAY_INFINITE)
         } else if (this.service != null) {
             this.service?.removeCallback(this)
             this.service?.playlistManager?.waitForConfirmation?.removeObserver(resumeDialogObserver)
+            highlightProgressObserver?.let { this.service?.playlistManager?.player?.progress?.removeObserver(it) }
+            highlightProgressObserver = null
             this.service = null
             handler.sendEmptyMessage(AUDIO_SERVICE_CONNECTION_FAILED)
             removeDownloadedSubtitlesObserver()

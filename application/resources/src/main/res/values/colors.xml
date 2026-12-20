@@ -129,4 +129,9 @@
     <color name="onboarding_grey_transparent_75">#BF011422</color>
     <color name="material_blue">#2196f3</color>
     <color name="material_pink">#e91e63</color>
+
+    <!-- Highlights -->
+    <color name="highlight_segment">#FFFFC107</color>
+    <color name="highlight_point">#FF40C4FF</color>
+    <color name="highlight_active">#FFFFFFFF</color>
 </resources>
