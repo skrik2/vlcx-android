@@ -318,13 +318,16 @@
         <org.videolan.vlc.gui.video.highlights.HighlightMarkersView
                 android:id="@+id/player_overlay_highlight_markers"
                 android:layout_width="0dp"
-                android:layout_height="14dp"
+                android:layout_height="20dp"
+                android:clickable="false"
+                android:focusable="false"
                 android:paddingLeft="8dp"
                 android:paddingRight="8dp"
                 android:visibility="gone"
-                vlc:layout_constraintBottom_toTopOf="@+id/player_overlay_seekbar"
+                vlc:layout_constraintBottom_toBottomOf="@+id/player_overlay_seekbar"
                 vlc:layout_constraintEnd_toEndOf="@+id/player_overlay_seekbar"
-                vlc:layout_constraintStart_toStartOf="@+id/player_overlay_seekbar" />
+                vlc:layout_constraintStart_toStartOf="@+id/player_overlay_seekbar"
+                vlc:layout_constraintTop_toTopOf="@+id/player_overlay_seekbar" />
 
             <ImageView
                     android:id="@+id/player_overlay_tracks"

@@ -50,6 +50,11 @@ class HighlightMarkersView @JvmOverloads constructor(
         style = Paint.Style.STROKE
         strokeWidth = density * 1.5f
     }
+    private val darkOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x99000000.toInt()
+        style = Paint.Style.STROKE
+        strokeWidth = density * 1.2f
+    }
 
     fun setData(items: List<ResolvedHighlight>, duration: Long) {
         if (markers != items || durationMs != duration) {
@@ -82,13 +87,14 @@ class HighlightMarkersView @JvmOverloads constructor(
             val active = marker.endMs > marker.startMs &&
                     currentTimeMs >= marker.startMs && currentTimeMs < marker.endMs
             val paint = if (marker.isSegment) segmentPaint else pointPaint
-            val barWidth = density * if (active) 5f else 3f
-            val barHeight = if (active) height else height * 0.72f
+            val barWidth = density * if (active) 5.5f else 3.5f
+            val barHeight = if (active) height else height * 0.68f
             val top = (height - barHeight) / 2f
             rect.set(x - barWidth / 2f, top, x + barWidth / 2f, top + barHeight)
             val radius = barWidth / 2f
-            paint.alpha = if (active) 255 else 190
+            paint.alpha = if (active) 255 else 235
             canvas.drawRoundRect(rect, radius, radius, paint)
+            canvas.drawRoundRect(rect, radius, radius, darkOutlinePaint)
             if (active) {
                 rect.inset(-density, -density * 0.5f)
                 canvas.drawRoundRect(rect, radius + density, radius + density, activeOutlinePaint)

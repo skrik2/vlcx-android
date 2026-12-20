@@ -131,7 +131,7 @@
     <color name="material_pink">#e91e63</color>
 
     <!-- Highlights -->
-    <color name="highlight_segment">#FFFFC107</color>
-    <color name="highlight_point">#FF40C4FF</color>
+    <color name="highlight_segment">#FF00E676</color>
+    <color name="highlight_point">#FFD500F9</color>
     <color name="highlight_active">#FFFFFFFF</color>
 </resources>
